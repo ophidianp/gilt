@@ -1,7 +1,7 @@
 // The paper trading account: pretend cash, positions, and market / limit / stop orders that fill
 // against live prices. Everything is kept in this computer's local storage; nothing is real money.
-import type { Quote } from './api';
-import { alwaysOpen, marketOpen, nyDay, shares, usd } from './fmt';
+import { fetchBars, type Bar, type Quote } from './api';
+import { alwaysOpen, marketOpen, nyDay, shares, usd, when } from './fmt';
 import { settings } from './settings';
 
 export type Side = 'buy' | 'sell';
@@ -115,8 +115,7 @@ function reserved(a: Account, side: Side, sym?: string) {
     .reduce((t, o) => t + (side === 'buy' ? o.qty * (o.trigger ?? o.est) * (1 + slip) + fee : o.qty), 0);
 }
 
-function fill(a: Account, o: Order, quoted: number) {
-  const now = Date.now();
+function fill(a: Account, o: Order, quoted: number, now = Date.now()) {
   const { slip, fee } = costs();
   const px = o.side === 'buy' ? quoted * (1 + slip) : quoted * (1 - slip);
   if (o.side === 'buy') {
@@ -152,6 +151,68 @@ function fill(a: Account, o: Order, quoted: number) {
   o.fill = px;
   o.fee = fee;
   o.done = now;
+}
+
+/** The price an order would have filled at during one bar, or null if the bar never reached it.
+ *  A price that opened past the trigger fills at the open, like a real gap would. */
+function hitPrice(o: Order, b: Bar): number | null {
+  if (o.type === 'market') return b.o;
+  const t = o.trigger ?? 0;
+  const fillsOnDrop = (o.type === 'limit') === (o.side === 'buy'); // limit buy, stop sell
+  if (fillsOnDrop) return b.l <= t ? Math.min(b.o, t) : null;
+  return b.h >= t ? Math.max(b.o, t) : null;
+}
+
+/** Waiting orders only fill while gilt is running and getting prices. This settles the ones that
+ *  came due while it was closed or the computer was asleep: it replays the bars since each order
+ *  was placed (5-minute bars for the last four weeks, daily before that) and fills it at the first
+ *  price it would have got, in the order they would have happened. Returns how many settled. */
+async function settleMissed(): Promise<number> {
+  const a = acc;
+  if (!a) return 0;
+  const bySym = new Map<string, Order[]>();
+  for (const o of a.orders) if (o.status === 'open') bySym.set(o.sym, [...(bySym.get(o.sym) ?? []), o]);
+  if (!bySym.size) return 0;
+  const now = Date.now();
+  const hits: { o: Order; t: number; px: number }[] = [];
+  await Promise.all([...bySym].map(async ([sym, orders]) => {
+    const days = (now - Math.min(...orders.map((o) => o.placed))) / 864e5;
+    const fine = days < 28;
+    let bars: Bar[];
+    try {
+      bars = (await fetchBars(sym, fine ? '1mo' : days < 360 ? '1y' : '5y', fine ? '5m' : '1d')).bars;
+    } catch { return; } // offline or unknown symbol: the live feed can still fill it later
+    const step = fine ? 300 : 86400;
+    for (const o of orders) {
+      for (const b of bars) {
+        if (b.t * 1000 < o.placed) continue;
+        if ((b.t + step) * 1000 > now) break; // the bar still forming is the live feed's job
+        const px = hitPrice(o, b);
+        if (px != null) { hits.push({ o, t: b.t * 1000, px }); break; }
+      }
+    }
+  }));
+  if (acc !== a) return 0; // the account was reset while prices loaded
+  hits.sort((x, y) => x.t - y.t);
+  let n = 0;
+  for (const { o, t, px } of hits) {
+    if (o.status !== 'open') continue; // cancelled meanwhile
+    fill(a, o, px, t);
+    if ((o.status as OrderStatus) === 'filled') o.note = `Filled ${when(t)}, while gilt was closed.`;
+    n++;
+  }
+  if (n) commit();
+  return n;
+}
+
+let settling = false;
+let lastTick = 0;
+/** Runs settleMissed once at a time; live fills wait until it's done so nothing fills twice. */
+function catchUp(): Promise<void> {
+  if (settling) return Promise.resolve();
+  settling = true;
+  const timeout = new Promise((r) => window.setTimeout(r, 20000));
+  return Promise.race([settleMissed(), timeout]).catch(() => 0).then(() => { settling = false; });
 }
 
 function triggered(o: Order, px: number) {
@@ -292,10 +353,16 @@ export const account = {
   },
 
   /** Called with every price update: fills whatever is due and records the account's value. */
+  catchUp,
+
   tick(quotes: Map<string, Quote>) {
     if (!acc) return;
+    // a long gap between price updates means the computer slept: settle what came due first
+    if (lastTick && Date.now() - lastTick > 10 * 60_000) catchUp();
+    lastTick = Date.now();
     let changed = false;
     for (const o of acc.orders) {
+      if (settling) break;
       if (o.status !== 'open') continue;
       const q = quotes.get(o.sym);
       if (!q || !tradable(o.sym, q) || !triggered(o, q.price)) continue;

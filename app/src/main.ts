@@ -67,6 +67,8 @@ watchFills();
 slidingSegs();
 window.addEventListener('hashchange', route);
 route();
+// settle orders that came due while gilt was closed (live fills wait for it; prices don't)
+account.catchUp();
 live.start();
 
 // No browser right-click menu (Reload, Inspect…) in the installed app, except in text fields.

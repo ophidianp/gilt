@@ -8,7 +8,7 @@ import json, os
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SITE = os.path.join(ROOT, "site")
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 EXE = f"downloads/gilt_{VERSION}_x64-setup.exe"
 exe_path = os.path.join(SITE, EXE)
 SIZE = f"{os.path.getsize(exe_path) / 1e6:.1f} MB" if os.path.exists(exe_path) else "3 MB"

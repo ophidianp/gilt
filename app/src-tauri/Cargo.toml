@@ -1,6 +1,6 @@
 [package]
 name = "gilt"
-version = "0.3.0"
+version = "0.3.1"
 description = "gilt: live stock prices, nothing else"
 edition = "2021"
 

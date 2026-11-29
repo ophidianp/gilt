@@ -43,11 +43,21 @@ export function chime(force = false) {
 export function watchFills() {
   const seen = new Map<number, string>();
   const scan = (announce: boolean) => {
-    for (const o of account.get()?.orders ?? []) {
+    const changed = (account.get()?.orders ?? []).filter((o) => {
       const was = seen.get(o.id);
       seen.set(o.id, o.status);
-      if (!announce || was === o.status || o.status === 'open' || o.status === 'cancelled') continue;
-      if (!settings.get().fillToasts && !settings.get().fillSound) continue;
+      return announce && was !== o.status && o.status !== 'open' && o.status !== 'cancelled';
+    });
+    if (!changed.length || (!settings.get().fillToasts && !settings.get().fillSound)) return;
+    // several at once (orders that came due while gilt was closed): one summary, not a stack
+    if (changed.length > 3) {
+      const filled = changed.filter((o) => o.status === 'filled').length, rejected = changed.length - filled;
+      if (settings.get().fillToasts) toast(`${filled} order${filled === 1 ? '' : 's'} filled${rejected ? `, ${rejected} rejected` : ''}`, filled ? 'up' : 'down',
+        'They came due while gilt was closed. See Orders for the prices.');
+      if (filled) chime();
+      return;
+    }
+    for (const o of changed) {
       if (o.status === 'filled') {
         if (settings.get().fillToasts) toast(`${o.side === 'buy' ? 'Bought' : 'Sold'} ${shares(o.qty)} ${o.sym} at ${usd(o.fill!)}`, o.side === 'buy' ? 'up' : 'down',
           o.pnl != null ? `${usd(o.pnl, true)} profit/loss${o.fee ? ` · ${usd(o.fee)} commission` : ''}` : `${usd(o.qty * o.fill! + (o.fee ?? 0))} total${o.fee ? ` incl. ${usd(o.fee)} commission` : ''}`);

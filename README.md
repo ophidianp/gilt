@@ -18,7 +18,9 @@ pill buttons, and a hand-drawn slanted wordmark.
   buying power, open and closed P/L, win rate, and a chart of the account's value (recorded every minute).
 - **Orders**: market, limit and stop, in shares or dollars, with a review step. Market orders placed while
   the market is closed fill at the next open; limit and stop orders wait for their price. Waiting buys
-  hold back their cost and waiting sells their shares. Full history with Cancel for waiting orders.
+  hold back their cost and waiting sells their shares. If gilt wasn't running when an order came due,
+  it catches up the next time it opens and fills it at the price it would have got. Full history with
+  Cancel for waiting orders.
 - **Stock pages**: live price, 1D–5Y chart with hover readout, your position, the order ticket, its orders.
 - **Full-screen chart** (the expand button on a stock's chart, or F): 14 chart types (candle, bar, colored
   bar, line, colored line, vertex line, step, mountain, baseline, hollow candle, volume candle, colored HLC,

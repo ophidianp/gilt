@@ -8,7 +8,7 @@ import { watchlist } from './store';
 import { chime, toast } from './toast';
 import { CHART_TYPES } from './viewer';
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const inTauri = '__TAURI_INTERNALS__' in window && !('__GILT_DEV_MOCK__' in window);
 
 type Opt<T> = [T, string];
